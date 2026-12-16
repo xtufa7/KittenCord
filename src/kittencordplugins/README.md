@@ -8,6 +8,7 @@ Plugins written for KittenCord itself. Inherited plugins stay in their upstream 
 | `kittySecretGuard` | Secret Guard: masked local pre-send review for secret-like text | Desktop and web |
 | `kittyMediaLab` | Media Lab: crop, resize and convert images; trim and compress videos with local FFmpeg | Desktop and web |
 | `kittyMiniDock.desktop` | Mini Dock: a compact voice window with live participants and voice controls | Desktop |
+| `kittyPhoenix.desktop` | Phoenix: Settings > Phoenix and the switch to Discord's Rust client for every account, not only Nitro (on by default) | Desktop |
 | `kittyTimeCapsule` | Time Capsule: local message reminders with scheduling, snooze and a link back | Desktop and web |
 | `kittyVoiceLog` | Voice Log: existing call recaps plus personal timestamped notes, markers and Markdown export | Desktop and web |
 | `kittyVoiceLab.web` | Voice Lab: browser microphone effects with live presets | Web only |
