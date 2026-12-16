@@ -6,7 +6,6 @@
 
 import "./styles.css";
 
-import ErrorBoundary from "@components/ErrorBoundary";
 import { Devs } from "@utils/constants";
 import { classNameFactory } from "@utils/css";
 import definePlugin from "@utils/types";
@@ -22,8 +21,8 @@ export default definePlugin({
     description: "Changes the home button to a typing indicator if someone in your dms is typing",
     tags: ["Chat"],
     authors: [Devs.Samwich],
-    renderTypingIcon() {
-        return <ErrorBoundary noop><ThreeDots className={cl("dots")} dotRadius={3} themed={true} /></ErrorBoundary>;
+    TypingIcon() {
+        return <ThreeDots className={cl("dots")} dotRadius={3} themed={true} />;
     },
     isTyping() {
         return useStateFromStores([TypingStore], () =>
@@ -34,12 +33,12 @@ export default definePlugin({
     },
     patches: [
         {
-            find: "#{intl::DISCODO_DISABLED}",
+            find: ".BUTTON_HOME}",
             replacement:
                 [
                     {
-                        match: /(?<=BUTTON_HOME.{0,10}children:)(\(0,\i.jsxs?\)\(\i,{}\))/,
-                        replace: "arguments[0].user == null ? null : (vcIsTyping ? $self.renderTypingIcon() : $1)"
+                        match: /(?<=BUTTON_HOME.{0,10}children:(?:\i(?:\.\i|\["[^"]*"\])*\()?)(\(0,\i.jsxs?\)\(\i,{}\))/,
+                        replace: "arguments[0].user == null ? null : (vcIsTyping ? $self.TypingIcon() : $1)"
                     },
                     // define isTyping earlier in the function so i dont bReAk ThE rUlEs Of HoOkS
                     {
