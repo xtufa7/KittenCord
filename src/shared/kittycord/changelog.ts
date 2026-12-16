@@ -5,6 +5,12 @@
  */
 
 export const kittycordChangelog = [{
+    id: "0.11.0", date: "2026-12-16", title: "KittenCord 0.11.0", changes: [
+        "Phoenix for everyone: Settings > Phoenix and the switch to Discord's new client work without Nitro. The new KittyPhoenix plugin is on by default.",
+        "All Vencord and Equicord fixes up to December 15 for Discord's latest changes. 26 plugins whose patches had stopped working on Discord stable work again, among them AlwaysAnimate, BetterFolders, FavoriteAnything, Questify, TypingTweaks and VoiceMessages.",
+        "New plugins from upstream: BetterSearch, BetterYouTubeEmbeds, JumpToTop, DraftNavigator, DuplicateCategory, ExpressionManager and more. ExpressionCloner is now ExpressionManager; FixYoutubeEmbeds and YoutubeAdblock are now BetterYouTubeEmbeds."
+    ], limitations: "Windows desktop only. Setup is not code-signed yet, so Windows SmartScreen may warn about it. Phoenix itself is downloaded by Discord's updater, so Discord's servers can still decide whether your account gets it."
+}, {
     id: "0.10.0", date: "2026-11-14", title: "KittenCord 0.10.0", changes: [
         "32 new KittenCord plugins, all off by default: Secret Guard, Scam Radar, Impostor Check, Panic Key, Undo Send, Bidi, Arabizi, Spell Switch, Drafts, Smart Paste, Diagrams, Glossary, Currency, OCR, QR, Image Compare, Emoji Kitchen, Inbox Zero, VIP, Batch Notify, Shelf, Bot Fold, Voice Scenes, Stream Health, Plugin Firewall, Server Audit, Account Doctor, Dev Cards, Message to Code, Flashcards, Accent Sync and Patch Finder. Find them under Plugins with the KittenCord filter.",
         "Voice Log can keep a note for each call.",
