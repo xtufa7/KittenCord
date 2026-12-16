@@ -37,7 +37,8 @@ export default definePlugin({
             profileScope: "live",
             type: OptionType.NUMBER,
             description: "Threshold in seconds for latency indicator",
-            default: 2
+            default: 2,
+            min: 0
         },
         detectDiscordKotlin: {
             profileScope: "live",

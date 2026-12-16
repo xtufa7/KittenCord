@@ -5,10 +5,10 @@
  */
 
 import { definePluginSettings, migratePluginSettings } from "@api/Settings";
+import ErrorBoundary from "@components/ErrorBoundary";
 import { Devs } from "@utils/constants";
 import { getIntlMessage } from "@utils/discord";
 import definePlugin, { OptionType } from "@utils/types";
-import { UserSettingsProtoStore } from "@webpack/common";
 import { ComponentType, ReactNode } from "react";
 
 import { AttachmentAccessory, AttachmentContextProvider, EmbedAccessory, EmbedContext, EmbedMosaicContext, FilePicker } from "./components";
@@ -23,13 +23,6 @@ export const settings = definePluginSettings({
         description: "Generate file thumbnails locally instead of using an external service (placeholder.nin0.dev). Not compatible with mobile. Toggling this option will not affect existing favorites.",
     }
 });
-
-function hasFavourites() {
-    try {
-        const gifs = UserSettingsProtoStore.frecencyWithoutFetchingLatest.favoriteGifs?.gifs;
-        return !!gifs && Object.keys(gifs).length > 0;
-    } catch { return false; }
-}
 
 migratePluginSettings("FavoriteAnything", "FavouriteAnything");
 export default definePlugin({
@@ -52,8 +45,12 @@ export default definePlugin({
                 },
                 {
                     // Specify the index for individual items in embed.images
-                    match: /\.images\.map\((\i)=>(this.renderImage\(\{[^}]{50,100}\}\))\)/,
-                    replace: ".images.map(($1,index)=>$self.renderEmbedMosaicItem($2,index))"
+                    match: /(?<=\.map\(\(\i,(\i)\)=>\{)(?=let \i=.{0,25}return\{message:\i,item:\{uniqueId:)/,
+                    replace: "let vcIndex=$1;"
+                },
+                {
+                    match: /(?<=renderImageComponent:\i=>\(0,\i\.jsx\)\()\i\.Fragment,\{/,
+                    replace: "$self.EmbedMosaicContext.Provider,{value:vcIndex,"
                 }
             ]
         },
@@ -126,7 +123,7 @@ export default definePlugin({
     ],
     renderTabs(Tab: ComponentType<ExpressionPickerTabProps>, activeView: ExpressionPickerView) {
         return (
-            <>
+            <ErrorBoundary noop>
                 <Tab
                     id="gif-picker-tab"
                     key="gif-picker-tab"
@@ -147,33 +144,24 @@ export default definePlugin({
                 >
                     {getIntlMessage("QUICKSEARCH_FILES")}
                 </Tab>
-            </>
+            </ErrorBoundary>
         );
     },
     renderFilePicker(activeView: ExpressionPickerView, onSelectGIF: (item: { url: string; }) => void) {
-        return activeView === ExpressionPickerView.FILES ? <FilePicker onSelectItem={onSelectGIF} /> : null;
+        return activeView === ExpressionPickerView.FILES ? <ErrorBoundary noop><FilePicker onSelectItem={onSelectGIF} /></ErrorBoundary> : null;
     },
-    renderAttachment(children: ReactNode, { item }: { item: AttachmentContextProviderProps["attachment"] }) {
-        if (!hasFavourites()) return children;
-        return <AttachmentContextProvider attachment={item}>{children}</AttachmentContextProvider>;
+    renderAttachment(children: ReactNode, { item }: { item: AttachmentContextProviderProps["attachment"]; }) {
+        return <ErrorBoundary noop><AttachmentContextProvider attachment={item}>{children}</AttachmentContextProvider></ErrorBoundary>;
     },
     renderCV2File(children: ReactNode, key: React.Key, component: AttachmentContextProviderProps["component"]) {
-        if (!hasFavourites()) return children;
-        return <AttachmentContextProvider component={component} key={key}>{children}</AttachmentContextProvider>;
+        return <ErrorBoundary noop key={key}><AttachmentContextProvider component={component}>{children}</AttachmentContextProvider></ErrorBoundary>;
     },
     renderEmbed(comp: EmbedComponent) {
-        if (!hasFavourites()) return comp.__render();
         return <EmbedContext.Provider value={comp.props.embed}>{comp.__render()}</EmbedContext.Provider>;
     },
-    renderEmbedMosaicItem(children: ReactNode, index: number) {
-        return <EmbedMosaicContext.Provider value={index}>{children}</EmbedMosaicContext.Provider>;
-    },
-    renderAttachmentAccessory() {
-        return hasFavourites() ? <AttachmentAccessory /> : null;
-    },
-    renderEmbedAccessory() {
-        return hasFavourites() ? <EmbedAccessory /> : null;
-    },
+    EmbedMosaicContext,
+    renderAttachmentAccessory: () => <ErrorBoundary noop><AttachmentAccessory /></ErrorBoundary>,
+    renderEmbedAccessory: () => <ErrorBoundary noop><EmbedAccessory /></ErrorBoundary>,
     filterGifs: (item: FavoriteItem) => item.format !== FavoriteItemFormat.NONE,
     fixFavItem: async (item: FullFavoriteItem | string) => {
         if (typeof item === "string") {

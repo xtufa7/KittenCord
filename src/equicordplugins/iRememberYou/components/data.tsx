@@ -28,10 +28,6 @@ export interface GroupData {
     inviteLink?: string;
 }
 
-const MAX_USERS_PER_GROUP = 500;
-const MAX_GROUPS = 100;
-const MAX_TOTAL_USERS = 5000;
-
 export class Data {
     declare usersCollection: Record<string, GroupData>;
     declare _storageAutoSaveProtocol_interval;
@@ -51,7 +47,7 @@ export class Data {
             return GuildStore.getGuild(channel.guild_id) || undefined;
         })();
 
-        if (replyOptions?.messageReference) {
+        if (replyOptions.messageReference) {
             const { channel_id, message_id } = replyOptions.messageReference;
             const message = MessageStore.getMessage(channel_id, message_id);
             if (!message) {
@@ -85,39 +81,19 @@ export class Data {
         const target = this.usersCollection;
         const processedGuilds = new Set<string>();
 
-        // enforce group cap
-        if (Object.keys(target).length > MAX_GROUPS) {
-            const keys = Object.keys(target);
-            for (let i = 0; i < keys.length - MAX_GROUPS; i++) delete target[keys[i]];
-        }
-
         for (const { user, source, extra } of array) {
-            if (!user || user.bot) {
+            if (user.bot) {
                 continue;
             }
 
             const groupKey = source?.id ?? "dm";
-            let group = target[groupKey];
-            if (!group) {
-                if (Object.keys(target).length >= MAX_GROUPS) continue;
-                group = (target[groupKey] = {
-                    name: source?.name || "dm",
-                    id: source?.id ?? "dm",
-                    users: {},
-                    inviteLink: undefined
-                });
-            }
+            const group = (target[groupKey] ||= {
+                name: source?.name || "dm",
+                id: source?.id ?? "dm",
+                users: {},
+                inviteLink: undefined
+            });
             const usersField = group.users;
-            if (!usersField[user.id] && Object.keys(usersField).length >= MAX_USERS_PER_GROUP) {
-                // LRU: evict oldest (first key)
-                const oldest = Object.keys(usersField)[0];
-                if (oldest) delete usersField[oldest];
-            }
-            // global cap check
-            let total = 0;
-            for (const g of Object.values(target)) total += Object.keys(g.users).length;
-            if (total >= MAX_TOTAL_USERS && !usersField[user.id]) continue;
-
             const previouExtra = usersField[user.id]?.extra ?? {};
             const { id, username } = user;
 
@@ -144,10 +120,13 @@ export class Data {
     }
 
     writeMembersFromUserGuildsToCollection() {
+        const target: Set<{ user: User; source?: Guild, extra: IUserExtra; }> =
+            new Set();
+
         const now = Date.now();
         const LIMIT = 1_000;
 
-        const clientId = UserStore.getCurrentUser()?.id;
+        const clientId = UserStore.getCurrentUser().id;
         if (!clientId) {
             return;
         }
@@ -157,17 +136,16 @@ export class Data {
                 continue;
             }
 
-            const guildTarget: Set<{ user: User; source?: Guild; extra: IUserExtra; }> = new Set();
             const members = GuildMemberStore.getMembers(guild.id);
-            const slice = members.slice(0, LIMIT);
-            for (const member of slice) {
+            if (members.length > LIMIT) {
+                members.length = LIMIT;
+            }
+            for (const member of members) {
                 const user = UserStore.getUser(member.userId);
-                if (user) {
-                    guildTarget.add({ user, source: guild, extra: { updatedAt: now } });
-                }
+                target.add({ user, source: guild, extra: { updatedAt: now } });
             }
 
-            this.processUsersToCollection([...guildTarget]);
+            this.processUsersToCollection([...target]);
         }
     }
 
@@ -193,10 +171,9 @@ export class Data {
     }
 
     storageAutoSaveProtocol() {
-        // 5min instead of 3min to reduce GC pressure from JSON.stringify of large collection
         this._storageAutoSaveProtocol_interval = setInterval(
             this.updateStorage.bind(this),
-            60_000 * 5
+            60_000 * 3
         );
     }
 }

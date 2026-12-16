@@ -5,7 +5,7 @@
     padding: 0 6px 0 4px;
     background: var(--background-mod-strong);
     border-radius: 4px;
-    font-size: .72rem;
+    font-size: 0.72rem;
     font-weight: 600;
     line-height: 16px;
     color: var(--text-default);
@@ -31,6 +31,6 @@
     padding: 0 2px;
 }
 
-.vc-sric-indicator-compact::before {
-    margin-right: 0;
+.vc-sric-indicator-compact .vc-sric-name {
+    display: none;
 }

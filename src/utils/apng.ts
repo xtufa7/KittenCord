@@ -1,4 +1,10 @@
-/* eslint-disable */
+/*
+ * Vencord, a Discord client mod
+ * Copyright (c) 2026 Vendicated and contributors
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+/* eslint-disable eqeqeq, prefer-spread -- vendored apng-canvas, kept as upstream wrote it */
 
 /**
  * apng-canvas v2.1.2 - heavily modified and converted to Typescript
@@ -70,7 +76,6 @@ function crc32(bytes: U8Arr, start: number = 0, length?: number): number {
     return crc ^ (-1);
 }
 
-
 const PNG_SIGNATURE_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 export function parseAPNG(buffer: ArrayBuffer): Promise<Animation> {
@@ -121,7 +126,7 @@ export function parseAPNG(buffer: ArrayBuffer): Promise<Animation> {
                     frame.height = readDWord(bytes, off + 8 + 8);
                     frame.left = readDWord(bytes, off + 8 + 12);
                     frame.top = readDWord(bytes, off + 8 + 16);
-                    let delayN = readWord(bytes, off + 8 + 20);
+                    const delayN = readWord(bytes, off + 8 + 20);
                     let delayD = readWord(bytes, off + 8 + 22);
                     if (delayD == 0) delayD = 100;
                     frame.delay = 1000 * delayN / delayD;
@@ -255,4 +260,4 @@ function makeChunkBytes(type: string, dataBytes: U8Arr): U8Arr {
     const crc = crc32(bytes, 4, crcLen);
     bytes.set(makeDWordArray(crc), crcLen + 4);
     return bytes;
-};
+}

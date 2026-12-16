@@ -18,7 +18,6 @@ export default definePlugin({
 
     patches: [
         {
-            // Discord's rspack build loads every icon file through one require context.
             find: ".web.tsx`",
             replacement: {
                 match: /function \i\(\i\)\{let \i,\{badgeIcon:(?=.{0,400}\?\?=(\i\(\d+\));let \i=`\.\/\$\{\i\}\.web\.tsx`)/,

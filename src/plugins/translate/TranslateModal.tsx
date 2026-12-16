@@ -18,8 +18,8 @@
 
 import { Divider } from "@components/Divider";
 import { FormSwitch } from "@components/FormSwitch";
-import { HeadingSecondary } from "@components/Heading";
-import { Margins } from "@utils/margins";
+import { Heading } from "@components/Heading";
+import { Margins } from "@components/margins";
 import { RenderModalProps } from "@vencord/discord-types";
 import { Modal, openModal, SearchableSelect, useMemo } from "@webpack/common";
 
@@ -43,9 +43,9 @@ function LanguageSelect({ settingsKey, includeAuto }: { settingsKey: typeof Lang
 
     return (
         <section className={Margins.bottom16}>
-            <HeadingSecondary>
+            <Heading className={Margins.bottom8}>
                 {settings.def[settingsKey].description}
-            </HeadingSecondary>
+            </Heading>
 
             <SearchableSelect
                 options={options}

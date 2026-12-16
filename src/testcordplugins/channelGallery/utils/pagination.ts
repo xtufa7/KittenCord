@@ -11,7 +11,7 @@ const FETCH_TIMEOUT_MS = 15_000;
 function getMessagesEndpoint(channelId: string): string {
     try {
         if (typeof Constants?.Endpoints?.MESSAGES === "function") {
-            const ep = Constants.Endpoints.MESSAGES(channelId);
+            const ep = (Constants.Endpoints.MESSAGES as any)(channelId);
             if (ep) return ep;
         }
     } catch { }

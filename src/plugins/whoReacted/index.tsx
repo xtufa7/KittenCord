@@ -24,9 +24,9 @@ import { Devs } from "@utils/constants";
 import { sleep } from "@utils/misc";
 import { Queue } from "@utils/Queue";
 import { useForceUpdater } from "@utils/react";
-import definePlugin, { OptionType } from "@utils/types";
+import definePlugin, { makeRange, OptionType } from "@utils/types";
 import { CustomEmoji, Message, ReactionEmoji, User } from "@vencord/discord-types";
-import { ChannelStore, Constants, FluxDispatcher, React, RestAPI, useEffect, useLayoutEffect, UserStore, UserSummaryItem } from "@webpack/common";
+import { ChannelStore, Constants, FluxDispatcher, PermissionsBits, PermissionStore, React, RestAPI, useEffect, useLayoutEffect, UserStore, UserSummaryItem } from "@webpack/common";
 
 interface ReactionCacheEntry {
     fetched: boolean;
@@ -74,21 +74,10 @@ function fetchReactions(msg: Message, emoji: ReactionEmoji, type: number) {
         .finally(() => sleep(250));
 }
 
-// Scrolling a busy channel renders one fetch per reaction, and each queued task keeps its
-// Message and ReactionEmoji reachable and waits out a 250ms sleep before the next one runs.
-// Unbounded, a fast scroll through a few hundred reacted messages held every one of them
-// alive and queued minutes of API calls nobody was waiting on.
-//
-// The bound is enforced here rather than via Queue's maxSize on purpose: a task dropped by
-// Queue's overflow would never run, so `cache.fetched` would stay true and that reaction
-// could never be fetched again. Skipping the enqueue instead leaves it retryable on the next
-// render, and the newest reactions are the ones still on screen.
-const MAX_PENDING_FETCHES = 50;
-
 function getReactionsWithQueue(msg: Message, e: ReactionEmoji, type: number) {
     const key = `${msg.id}:${e.name}:${e.id ?? ""}:${type}`;
     const cache = reactions[key] ??= { fetched: false, users: new Map() };
-    if (!cache.fetched && queue.size < MAX_PENDING_FETCHES) {
+    if (!cache.fetched) {
         queue.unshift(() => fetchReactions(msg, e, type));
         cache.fetched = true;
     }
@@ -96,40 +85,11 @@ function getReactionsWithQueue(msg: Message, e: ReactionEmoji, type: number) {
     return cache.users;
 }
 
-/**
- * One client-wide `MESSAGE_REACTION_ADD_USERS` subscription instead of one per rendered
- * reaction chip. The plugin injects a component per reaction, so a channel with 50
- * messages carrying 5 reactions each installed ~250 subscribers, and every reaction
- * event anywhere in the client invoked all of them just to compare a message id.
- */
-const reactionListeners = new Map<string, Set<() => void>>();
+function isChannelReadOnly(channelId: string): boolean {
+    const channel = ChannelStore.getChannel(channelId);
+    if (channel == null || channel.isPrivate()) return false;
 
-function onReactionUsers(e: { messageId?: string; }) {
-    const listeners = e?.messageId && reactionListeners.get(e.messageId);
-    if (!listeners) return;
-    for (const listener of listeners) listener();
-}
-
-function subscribeToReactionUsers(messageId: string, listener: () => void) {
-    let listeners = reactionListeners.get(messageId);
-    if (!listeners) {
-        listeners = new Set();
-        reactionListeners.set(messageId, listeners);
-        if (reactionListeners.size === 1) {
-            FluxDispatcher.subscribe("MESSAGE_REACTION_ADD_USERS", onReactionUsers);
-        }
-    }
-    listeners.add(listener);
-
-    return () => {
-        listeners.delete(listener);
-        if (listeners.size === 0) {
-            reactionListeners.delete(messageId);
-            if (reactionListeners.size === 0) {
-                FluxDispatcher.unsubscribe("MESSAGE_REACTION_ADD_USERS", onReactionUsers);
-            }
-        }
-    };
+    return !PermissionStore.can(PermissionsBits.SEND_MESSAGES, channel);
 }
 
 function handleClickAvatar(event: React.UIEvent<HTMLElement, Event>) {
@@ -171,14 +131,30 @@ const settings = definePluginSettings({
         type: OptionType.BOOLEAN,
         default: true,
         restartNeeded: true
-    }
+    },
+    reactionLimit: {
+        description: "Only show for messages with at most this many reactions",
+        type: OptionType.SLIDER,
+        markers: makeRange(1, 10),
+        default: 8
+    },
+    reactorLimit: {
+        description: "Only show for reactions with at most this many users who reacted (0 to always show)",
+        type: OptionType.NUMBER,
+        default: 0
+    },
+    disableReadOnlyChannels: {
+        description: "Disable showing for messages sent in channels that you cannot send messages, such as announcement channels",
+        type: OptionType.BOOLEAN,
+        default: false
+    },
 });
 
 export default definePlugin({
     name: "WhoReacted",
     description: "Renders the avatars of users who reacted to a message",
     tags: ["Reactions", "Chat", "Appearance"],
-    authors: [Devs.Ven, Devs.KannaDev, Devs.newwares, Devs.paige],
+    authors: [Devs.Ven, Devs.KannaDev, Devs.newwares, Devs.paige, Devs.BioTomateDE],
     settings,
     patches: [
         {
@@ -207,29 +183,36 @@ export default definePlugin({
 
     renderUsers: ErrorBoundary.wrap(({ message, emoji, type }: ReactionProps) => {
         const forceUpdate = useForceUpdater();
-        // Checked before subscribing but after the hooks, so the hook order stays stable
-        // when a message crosses the threshold while mounted.
-        const tooManyReactions = message.reactions.length > 10;
 
         useEffect(() => {
-            if (tooManyReactions) return;
-            return subscribeToReactionUsers(message.id, forceUpdate);
-        }, [message.id, forceUpdate, tooManyReactions]);
+            const cb = (e: any) => {
+                if (e?.messageId === message.id)
+                    forceUpdate();
+            };
+            FluxDispatcher.subscribe("MESSAGE_REACTION_ADD_USERS", cb);
 
-        if (tooManyReactions) return null;
+            return () => FluxDispatcher.unsubscribe("MESSAGE_REACTION_ADD_USERS", cb);
+        }, [message.id, forceUpdate]);
+
+        const { reactionLimit, reactorLimit, disableReadOnlyChannels } = settings.use(["reactionLimit", "reactorLimit", "disableReadOnlyChannels"]);
+
+        if (disableReadOnlyChannels && isChannelReadOnly(message.channel_id)) return null;
+        if (message.reactions.length > reactionLimit) return null;
 
         const reactionMap = getReactionsWithQueue(message, emoji, type);
         let users = Array.from(reactionMap, ([id]) => UserStore.getUser(id)).filter(Boolean);
 
-        if (isPluginEnabled(NoBlockedMessagesPlugin.name))
+        if (isPluginEnabled(NoBlockedMessagesPlugin.name)) {
             users = users.filter(user => {
                 const { blocked, ignored } = NoBlockedMessagesPlugin.getRelationshipStatus(user);
                 return !(blocked || (ignored && NoBlockedMessagesPlugin.settings.store.alsoHideIgnoredUsers));
             });
+        }
 
-        return users.length === 0
-            ? null
-            : <ReactionUsers message={message} users={users} />;
+        if (users.length === 0) return null;
+        if (reactorLimit !== 0 && users.length > reactorLimit) return null;
+
+        return <ReactionUsers message={message} users={users} />;
     }, { noop: true }),
 
     setScrollObj(scroll: any) {

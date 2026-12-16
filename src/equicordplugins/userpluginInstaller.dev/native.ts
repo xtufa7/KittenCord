@@ -6,7 +6,7 @@
 
 import { NativeSettings } from "@main/settings";
 import { exec, spawn } from "child_process";
-import { BrowserWindow, dialog, shell, WebContentsView } from "electron";
+import { BrowserWindow, dialog, shell } from "electron";
 import { existsSync, readdirSync, readFileSync } from "fs";
 import { mkdir, readdir, readFile, rm } from "fs/promises";
 import { basename, join } from "path";
@@ -19,7 +19,8 @@ import setGitPathContent from "./misc/setGitPath.txt";
 // @ts-ignore fuck off
 import updateValidateContent from "./misc/updateValidate.txt"; // see above
 
-const PLUGIN_META_REGEX = /export default definePlugin\((?:\s|\/(?:\/|\*).*)*{\s*(?:\s|\/(?:\/|\*).*)*name:\s*(?:"|'|`)(.*)(?:"|'|`)(?:\s|\/(?:\/|\*).*)*,(?:\s|\/(?:\/|\*).*)*.+(?:\s|\/(?:\/|\*).*)*description:\s*(?:"|'|`)(.*)(?:"|'|`)(?:\s|\/(?:\/|\*).*)*/;
+const COMMENTS = String.raw`(?:\s|\/\/[^\n]*\n|\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/)*`;
+const PLUGIN_META_REGEX = new RegExp(String.raw`export default definePlugin\(${COMMENTS}{\s*${COMMENTS}name:\s*(?:"|'|\x60)(.*)(?:"|'|\x60)${COMMENTS},${COMMENTS}.+${COMMENTS}description:\s*(?:"|'|\x60)(.*)(?:"|'|\x60)${COMMENTS}`);
 // if edited, also edit in misc/constants.ts!!!
 const CLONE_LINK_REGEX = /https:\/\/(?:((?:git(?:hub|lab)\.com|git\.(?:[a-zA-Z0-9]|\.)+|codeberg\.org))\/(?!user-attachments)((?:[a-zA-Z0-9]|-)+)\/((?:[a-zA-Z0-9]|-|\.)+)(?:\.git)?|(plugins\.(nin0)\.dev)\/((?:[a-zA-Z0-9]|-|\.)+))(?:\/)?/;
 
@@ -57,8 +58,7 @@ export async function rmPlugin(_, name: string): Promise<string> {
 
 export async function isUpdateAvailableForPlugin(_, name: string): Promise<boolean> {
     return new Promise(resolve => {
-        // name is renderer-controlled and lands in a cwd — never let it traverse
-        if (basename(name) !== name || name.includes("..")) return resolve(false);
+        if (!readdirSync(join(vencordPath, "../src/userplugins")).includes(name)) return resolve(false);
         const pluginDir = join(vencordPath, "../src/userplugins", name);
         const otherProc = exec("git fetch", {
             cwd: pluginDir
@@ -85,9 +85,10 @@ export async function isUpdateAvailableForPlugin(_, name: string): Promise<boole
 export function initPluginInstall(_, link: string, source: string, owner: string, repo: string): Promise<string> {
     // eslint-disable-next-line
     return new Promise(async (resolve, reject) => {
-        const verifiedRegex = link.match(CLONE_LINK_REGEX)!;
+        const verifiedRegex = link.match(CLONE_LINK_REGEX);
         const idpl = source === "plugins.nin0.dev" ? 1 : 0;
-        if (![4, 7].includes(verifiedRegex.length) || verifiedRegex[0] !== link || verifiedRegex[[1, 4][idpl]] !== source || verifiedRegex[[2, 5][idpl]] !== owner || verifiedRegex[[3, 6][idpl]] !== repo) return reject("Invalid link");
+        if (/^\.+$/.test(repo)) return reject("Invalid link");
+        if (!verifiedRegex || ![4, 7].includes(verifiedRegex.length) || verifiedRegex[0] !== link || verifiedRegex[[1, 4][idpl]] !== source || verifiedRegex[[2, 5][idpl]] !== owner || verifiedRegex[[3, 6][idpl]] !== repo) return reject("Invalid link");
 
         // Ask for clone
         const cloneDialog = await dialog.showMessageBox({
@@ -130,12 +131,6 @@ export function initPluginInstall(_, link: string, source: string, owner: string
             show: false,
             autoHideMenuBar: true
         });
-        const reView /* haha got it */ = new WebContentsView({
-            webPreferences: {
-                devTools: true
-            }
-        });
-        win.contentView.addChildView(reView);
         win.loadURL(generateReviewPluginContent(meta));
         win.on("page-title-updated", async e => {
             switch (win.webContents.getTitle() as "abortInstall" | "reviewCode" | "install") {
@@ -269,28 +264,9 @@ function generateReviewPluginContent(meta: {
     usesPreSend: boolean;
     usesNative: boolean;
 }): string {
-    const template = pluginValidateContent.replace("%PLUGINNAME%", escapeHtml(meta.name)).replace("%PLUGINDESC%", escapeHtml(meta.description)).replace("%WARNINGHIDER%", !meta.usesNative && !meta.usesPreSend ? "[data-useless=\"warning\"] { display: none !important; }" : "").replace("%NATIVETSHIDER%", meta.usesNative ? "" : "#native-ts-warning { display: none !important; }").replace("%PRESENDHIDER%", meta.usesPreSend ? "" : "#pre-send-warning { display: none !important; }");
+    const template = pluginValidateContent.replace("%PLUGINNAME%", meta.name.replaceAll("<", "&lt;")).replace("%PLUGINDESC%", meta.description.replaceAll("<", "&lt;")).replace("%WARNINGHIDER%", !meta.usesNative && !meta.usesPreSend ? "[data-useless=\"warning\"] { display: none !important; }" : "").replace("%NATIVETSHIDER%", meta.usesNative ? "" : "#native-ts-warning { display: none !important; }").replace("%PRESENDHIDER%", meta.usesPreSend ? "" : "#pre-send-warning { display: none !important; }");
     const buf = Buffer.from(template).toString("base64");
     return `data:text/html;base64,${buf}`;
-}
-
-const escapeHtml = (s: string) => s
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-
-// The page title is written by the untrusted commit log rendered inside the window, so it
-// can name any protocol the OS knows how to launch.
-function openExternalLink(url: string) {
-    try {
-        const { protocol } = new URL(url);
-        if (protocol !== "https:" && protocol !== "http:") return;
-    } catch {
-        return;
-    }
-    return shell.openExternal(url);
 }
 
 function generateUpdatePluginContent(meta: {
@@ -299,44 +275,33 @@ function generateUpdatePluginContent(meta: {
     remote: string;
     commit: string;
 }): string {
-    const template = updateValidateContent.replace("%PLUGINNAME%", escapeHtml(meta.name)).replace("%PLUGINDESC%", escapeHtml(meta.description)).replace("%REMOTE%", escapeHtml(meta.remote)).replace("%COMMITMESSAGE%", meta.commit.replaceAll("\n", "<br />"));
+    const template = updateValidateContent.replace("%PLUGINNAME%", meta.name.replaceAll("<", "&lt;")).replace("%PLUGINDESC%", meta.description.replaceAll("<", "&lt;")).replace("%REMOTE%", meta.remote).replace("%COMMITMESSAGE%", meta.commit.replaceAll("\n", "<br />"));
     const buf = Buffer.from(template).toString("base64");
     return `data:text/html;base64,${buf}`;
 }
 
 export async function getUserplugins() {
-    const userpluginsDir = existsSync(join(vencordPath, "..", "src", "userplugins"))
-        ? join(vencordPath, "..", "src", "userplugins")
-        : join(process.cwd(), "src", "userplugins");
+    const folderContents = await readdir(join(vencordPath, "..", "src", "userplugins"), {
+        withFileTypes: true
+    });
+    const plugins = await Promise.allSettled(
+        folderContents
+            .filter(item => item.isDirectory())
+            .map(item => ({
+                path: join(item.parentPath, item.name),
+                directory: item.name
+            }))
+            .map(({ path, directory }) => getPluginMeta(path, { directory }))
+    );
 
-    if (!existsSync(userpluginsDir)) return [];
-
-    try {
-        const folderContents = await readdir(userpluginsDir, {
-            withFileTypes: true
-        });
-        const plugins = await Promise.allSettled(
-            folderContents
-                .filter(item => item.isDirectory())
-                .map(item => ({
-                    path: join(item.parentPath || userpluginsDir, item.name),
-                    directory: item.name
-                }))
-                .map(({ path, directory }) => getPluginMeta(path, { directory }))
-        );
-
-        return plugins
-            .filter(p => p.status === "fulfilled")
-            .map((p: any) => p.value);
-    } catch {
-        return [];
-    }
+    return plugins
+        .filter(p => p.status === "fulfilled")
+        .map(p => p.value);
 }
 
 export async function updatePlugin(_, directory: string) {
     return new Promise((resolve, reject) => {
-        // directory is renderer-controlled and lands in a cwd — never let it traverse
-        if (basename(directory) !== directory || directory.includes("..")) return reject("Invalid plugin directory");
+        if (!readdirSync(join(vencordPath, "../src/userplugins")).includes(directory)) return reject("Invalid plugin");
         const pluginDir = join(vencordPath, "../src/userplugins", directory);
 
         async function doStuff() {
@@ -357,12 +322,6 @@ export async function updatePlugin(_, directory: string) {
                 show: false,
                 autoHideMenuBar: true
             });
-            const reView /* haha got it */ = new WebContentsView({
-                webPreferences: {
-                    devTools: true
-                }
-            });
-            win.contentView.addChildView(reView);
 
             const commitProc = exec("git log origin/HEAD...HEAD --oneline --pretty=format:%an////////%h////////%H////////%s", {
                 cwd: pluginDir
@@ -376,11 +335,11 @@ export async function updatePlugin(_, directory: string) {
                     name: pluginMeta.name,
                     description: pluginMeta.description,
                     remote: pluginMeta.remote,
-                    commit: rawOutput.split("\n").map(line => line.split("////////")).map(([user, shortCommit, longCommit, message]) => `${escapeHtml(user)} (<a href="${escapeHtml(pluginMeta.remote.replace("plugins.nin0.dev", "git.nin0.dev/userplugins"))}/commit/${encodeURIComponent(longCommit ?? "")}" style="font-family: monospace;">${escapeHtml(shortCommit ?? "")}</a>) ~ ${escapeHtml(message ?? "")}`).join("\n")
+                    commit: rawOutput.split("\n").map(line => line.split("////////")).map(([user, shortCommit, longCommit, message]) => `${user.replaceAll("<", "&lt;")} (<a href="${pluginMeta.remote.replace("plugins.nin0.dev", "git.nin0.dev/userplugins")}/commit/${longCommit}" style="font-family: monospace;">${shortCommit}</a>) ~ ${message?.replaceAll("<", "&lt;")}`).join("\n")
                 }));
                 win.on("page-title-updated", async e => {
-                    if (win.webContents.getTitle().startsWith("openLink:")) {
-                        await openExternalLink(win.webContents.getTitle().replace("openLink:", ""));
+                    if (win.webContents.getTitle().startsWith("openLink:https://")) {
+                        await shell.openExternal(win.webContents.getTitle().replace("openLink:", ""));
                     }
                     switch (win.webContents.getTitle() as "abortInstall" | "install") {
                         case "abortInstall": {
@@ -434,12 +393,6 @@ export async function openGitPathModal(_: any) {
         show: false,
         autoHideMenuBar: true
     });
-    const reView = new WebContentsView({
-        webPreferences: {
-            devTools: true
-        }
-    });
-    win.contentView.addChildView(reView);
     win.loadURL(`data:text/html;base64,${Buffer.from(setGitPathContent).toString("base64")}`);
     win.on("page-title-updated", async _ => {
         const t = win.webContents.getTitle();

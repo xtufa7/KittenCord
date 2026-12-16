@@ -5,21 +5,11 @@
  */
 
 import { Heading } from "@components/Heading";
+import { Margins } from "@components/margins";
 import { Paragraph } from "@components/Paragraph";
 import { SearchableSelect, useMemo, useState } from "@webpack/common";
 
 import { getCurrentVoice, settings } from "./settings";
-
-// TODO: replace by [Object.groupBy](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Object/groupBy) once it has more maturity
-
-function groupBy<T extends object, K extends PropertyKey>(arr: T[], fn: (obj: T) => K) {
-    return arr.reduce((acc, obj) => {
-        const value = fn(obj);
-        acc[value] ??= [];
-        acc[value].push(obj);
-        return acc;
-    }, {} as Record<K, T[]>);
-}
 
 interface PickerProps {
     voice: string | undefined;
@@ -48,7 +38,7 @@ function SimplePicker({ voice, voices }: PickerProps) {
 const languageNames = new Intl.DisplayNames(["en"], { type: "language" });
 
 function ComplexPicker({ voice, voices }: PickerProps) {
-    const groupedVoices = useMemo(() => groupBy(voices, voice => voice.lang), [voices]);
+    const groupedVoices = useMemo(() => Object.groupBy(voices, voice => voice.lang), [voices]);
 
     const languageNameMapping = useMemo(() => {
         const list = [] as Record<"name" | "friendlyName", string>[];
@@ -71,12 +61,12 @@ function ComplexPicker({ voice, voices }: PickerProps) {
         return (
             <SimplePicker
                 voice={voice}
-                voices={groupedVoices[languageNameMapping[0].name]}
+                voices={groupedVoices[languageNameMapping[0].name]!}
             />
         );
     }
 
-    const voicesForLanguage = groupedVoices[selectedLanguage];
+    const voicesForLanguage = groupedVoices[selectedLanguage]!;
 
     const languageOptions = languageNameMapping.map(l => ({
         label: l.friendlyName,
@@ -85,7 +75,7 @@ function ComplexPicker({ voice, voices }: PickerProps) {
 
     return (
         <>
-            <Heading>Language</Heading>
+            <Heading className={Margins.bottom8}>Language</Heading>
             <SearchableSelect
                 placeholder="Select a language"
                 options={languageOptions}
@@ -94,7 +84,7 @@ function ComplexPicker({ voice, voices }: PickerProps) {
                 maxVisibleItems={5}
                 closeOnSelect
             />
-            <Heading>Voice</Heading>
+            <Heading className={Margins.bottom8}>Voice</Heading>
             <SimplePicker
                 voice={voice}
                 voices={voicesForLanguage}
@@ -120,7 +110,7 @@ function VoiceSetting() {
 export function VoiceSettingSection() {
     return (
         <section>
-            <Heading>Voice</Heading>
+            <Heading className={Margins.bottom8}>Voice</Heading>
             <VoiceSetting />
         </section>
     );

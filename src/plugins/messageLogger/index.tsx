@@ -15,7 +15,7 @@ import { isPluginEnabled } from "@api/PluginManager";
 import { definePluginSettings } from "@api/Settings";
 import { disableStyle, enableStyle } from "@api/Styles";
 import ErrorBoundary from "@components/ErrorBoundary";
-import { EyeIcon } from "@components/Icons";
+import { EyeIcon, HistoryIcon } from "@components/Icons";
 import { Devs, EQUIBOT_USER_ID, EquicordDevs, SUPPORT_CHANNEL_ID, VC_SUPPORT_CATEGORY_ID, VENBOT_USER_ID } from "@utils/constants";
 import { getIntlMessage } from "@utils/discord";
 import { Logger } from "@utils/Logger";
@@ -27,7 +27,7 @@ import { ChannelStore, FluxDispatcher, Menu, MessageStore, Parser, SelectedChann
 
 import overlayStyle from "./deleteStyleOverlay.css?managed";
 import textStyle from "./deleteStyleText.css?managed";
-import { computeDiffAsync, DiffPart,precomputeDiff } from "./diffUtils";
+import { createMessageDiff, DiffPart } from "./diffUtils";
 import { openHistoryModal } from "./HistoryModal";
 
 interface MLMessage extends Message {
@@ -48,44 +48,6 @@ interface MLAttachment extends MessageAttachment {
 
 const MessageClasses = findCssClassesLazy("edited", "communicationDisabled", "isSystemMessage");
 
-function ClearHistoryIcon({ height = 24, width = 24, className }: { height?: number | string; width?: number | string; className?: string; }) {
-    return (
-        <svg
-            className={className}
-            width={width}
-            height={height}
-            viewBox="0 0 24 24"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-        >
-            <path
-                d="M5.63606 18.3639C9.15077 21.8786 14.8493 21.8786 18.364 18.3639C21.8787 14.8492 21.8787 9.1507 18.364 5.63598C14.8493 2.12126 9.15077 2.12126 5.63606 5.63598C3.87757 7.39447 2.99889 9.6996 3.00002 12.0044L3 13.9999"
-                stroke="currentColor"
-                strokeWidth={2.5}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                style={{ fill: "none" }}
-            />
-            <path
-                d="M1 11.9999L3 13.9999L5 11.9999"
-                stroke="currentColor"
-                strokeWidth={2.5}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                style={{ fill: "none" }}
-            />
-            <path
-                d="M11 7.99994L11 12.9999L16 12.9999"
-                stroke="currentColor"
-                strokeWidth={2.5}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                style={{ fill: "none" }}
-            />
-        </svg>
-    );
-}
-
 // track messages where the user disabled diffs for this session
 const disabledDiffMessages = new Set<string>();
 
@@ -103,6 +65,19 @@ function addDeleteStyle() {
         enableStyle(overlayStyle);
     }
 }
+
+const buttonsToRemove = [
+    "edit",
+    "reply",
+    "forward",
+    "thread",
+    "pin",
+    "delete",
+    "mark-unread",
+    "apps",
+    "bookmark",
+    "reminder"
+];
 
 /**
  * Clears a message's history (edit + attachments)
@@ -138,13 +113,19 @@ function doesMessageHaveHistory(message: MLMessage): boolean {
 const REMOVE_HISTORY_ID = "ml-remove-history";
 const TOGGLE_DELETE_STYLE_ID = "ml-toggle-style";
 const TOGGLE_DIFF_VIEW_ID = "ml-toggle-diff";
-const patchMessageContextMenu: NavContextMenuPatchCallback = (
-    children,
-    props,
-) => {
-    const { message } = props;
+const patchMessageContextMenu: NavContextMenuPatchCallback = (children, { message }) => {
     const { deleted, id, channel_id } = message;
     if (!doesMessageHaveHistory(message)) return;
+
+    if (deleted) {
+        for (const id of buttonsToRemove) {
+            const group = findGroupChildrenByChildId(id, children);
+            if (group) {
+                const index = group.findIndex(c => c?.props?.id === id);
+                group.splice(index, 1);
+            }
+        }
+    }
 
     toggle: {
         if (!deleted) break toggle;
@@ -201,7 +182,7 @@ const patchMessageContextMenu: NavContextMenuPatchCallback = (
             id={REMOVE_HISTORY_ID}
             key={REMOVE_HISTORY_ID}
             label={label}
-            leadingAccessory={{ type: "icon", icon: ClearHistoryIcon }}
+            leadingAccessory={{ type: "icon", icon: HistoryIcon }}
             color="danger"
             action={() => {
                 clearMessageHistory(message);
@@ -306,16 +287,24 @@ function buildViewSegments(diffParts: DiffPart[], view: "original" | "updated"):
     const segments: DiffPart[] = [];
 
     for (const part of diffParts) {
-        if (view === "original") {
-            if (part.type === "added") continue;
-            segments.push(part);
+        if ((view === "original" && part.type === "added") || (view === "updated" && part.type === "removed")) {
+            continue;
+        }
+        const last = segments[segments.length - 1];
+        if (last && last.type === part.type) {
+            last.text += part.text;
         } else {
-            if (part.type === "removed") continue;
-            segments.push(part);
+            segments.push({ ...part });
         }
     }
 
     return segments;
+}
+
+const DIFF_BREAKING_MARKDOWN_RE = /`|~~|\|\||\*|_|\[[^\]]*\]\([^)]*\)|^\s*(?:#{1,3} |-# |>>> |> |[-*] |\d+\. )/m;
+
+function diffWouldBreakMarkdown(previous: string, current: string): boolean {
+    return DIFF_BREAKING_MARKDOWN_RE.test(previous) || DIFF_BREAKING_MARKDOWN_RE.test(current);
 }
 
 export function parseEditContent(content: string, message: Message, previousContent?: string) {
@@ -324,9 +313,8 @@ export function parseEditContent(content: string, message: Message, previousCont
         key: string;
         aggregatedNodes: React.ReactNode;
     };
-    if (previousContent && content !== previousContent && settings.store.showEditDiffs && perMessageDiffEnabled) {
-        const diffParts = precomputeDiff(content, previousContent);
-        scheduleMicrotask(() => { computeDiffAsync(content, previousContent); });
+    if (previousContent && content !== previousContent && settings.store.showEditDiffs && perMessageDiffEnabled && !diffWouldBreakMarkdown(previousContent, content)) {
+        const diffParts = createMessageDiff(content, previousContent);
         const originalSegments = buildViewSegments(diffParts, "original");
         const updatedSegments = buildViewSegments(diffParts, "updated");
         const useSeparatedDiffs = settings.store.separatedDiffs;
@@ -504,7 +492,7 @@ export default definePlugin({
     },
 
     messagePopoverButton: {
-        icon: ClearHistoryIcon,
+        icon: HistoryIcon,
         render(message) {
             const current = MessageStore.getMessage(message.channel_id, message.id) as MLMessage | undefined;
 
@@ -513,7 +501,7 @@ export default definePlugin({
 
             return {
                 label: "Clear history",
-                icon: ClearHistoryIcon,
+                icon: HistoryIcon,
                 onClick: () => {
                     const latest = MessageStore.getMessage(message.channel_id, message.id) as MLMessage | undefined;
                     if (!latest) return;
@@ -543,7 +531,8 @@ export default definePlugin({
 
             const { showEditDiffs, inlineEdits, separatedDiffs } = settings.use(["showEditDiffs", "inlineEdits", "separatedDiffs"]);
             const history = message.editHistory ?? [];
-            const useAggregatedDiff = inlineEdits && showEditDiffs && separatedDiffs && history.length > 0;
+            const useAggregatedDiff = inlineEdits && showEditDiffs && separatedDiffs && history.length > 0
+                && !diffWouldBreakMarkdown(history[0].content, message.content);
 
             if (useAggregatedDiff) {
                 const original = history[0];
@@ -556,8 +545,7 @@ export default definePlugin({
                 };
 
                 if (!aggregatedState || aggregatedState.key !== diffKey) {
-                    const aggregatedDiff = precomputeDiff(original.content, message.content);
-                    scheduleMicrotask(() => { computeDiffAsync(original.content, message.content); });
+                    const aggregatedDiff = createMessageDiff(original.content, message.content);
                     const originalSegments = buildViewSegments(aggregatedDiff, "original");
                     const aggregatedSegments = buildViewSegments(aggregatedDiff, "updated");
                     const originalNodes = originalSegments.length
@@ -746,7 +734,7 @@ export default definePlugin({
         }
     },
 
-    EditMarker({ message, className, children, ...props }: any) {
+    EditMarker: ErrorBoundary.wrap(({ message, className, children, ...props }: any) => {
         return (
             <span
                 {...props}
@@ -757,7 +745,7 @@ export default definePlugin({
                 {children}
             </span>
         );
-    },
+    }, { noop: true }),
 
     // DELETED_MESSAGE_COUNT: getMessage("{count, plural, =0 {No deleted messages} one {{count} deleted message} other {{count} deleted messages}}")
     // TODO: Find a better way to generate intl messages
@@ -786,6 +774,22 @@ export default definePlugin({
             "cardinal"
         ]]
     }),
+
+    /**
+     * Get the reaction target for a reaction command like `+:emoji:`
+     *
+     * in the case of something like
+     * >actual message
+     * >deleted message
+     * >chatbox
+     * discord would grab and try to react to the deleted message
+     *
+     * https://github.com/Vendicated/Vencord/issues/4063
+     */
+    getReactionTarget(channelId: string) {
+        const msgs = MessageStore.getMessages(channelId)._array;
+        return msgs.findLast(msg => !msg.deleted);
+    },
 
     patches: [
         {
@@ -974,6 +978,14 @@ export default definePlugin({
             replacement: {
                 match: /receiveMessage\((\i)\)\{/,
                 replace: "$& $self.normalizeNonce($1);"
+            }
+        },
+        {
+            find: "anyScopeRegex(/^\\+:(.+?): *$/)",
+            replacement: {
+                match: /(?<=anyScopeRegex\(\/\^\\\+:\(\.\+\?\): \*\$\/\),action\(\i,\i\)\{.{10,80}?\i=)\i\.\i\.getMessages\((\i\.id)\)\.last\(\)/,
+                replace: "$self.getReactionTarget($1)"
+
             }
         }
     ]

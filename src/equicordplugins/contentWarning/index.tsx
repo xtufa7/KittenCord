@@ -8,14 +8,16 @@ import "./styles.css";
 
 import { DataStore } from "@api/index";
 import { definePluginSettings } from "@api/Settings";
+import { Button } from "@components/Button";
+import ErrorBoundary from "@components/ErrorBoundary";
 import { Flex } from "@components/Flex";
-import { HeadingTertiary } from "@components/Heading";
+import { Heading } from "@components/Heading";
 import { DeleteIcon } from "@components/Icons";
 import { EquicordDevs } from "@utils/constants";
 import { classNameFactory } from "@utils/css";
 import { useForceUpdater } from "@utils/react";
 import definePlugin, { OptionType } from "@utils/types";
-import { Button, TextInput, useState } from "@webpack/common";
+import { TextInput, useState } from "@webpack/common";
 
 const cl = classNameFactory("vc-content-warning-");
 
@@ -102,8 +104,7 @@ function FlaggedInput({ index, forceUpdate }) {
 
         <Button
             onClick={removeSelf}
-            look={Button.Looks.FILLED}
-            size={Button.Sizes.SMALL}
+            size="small"
             style={{
                 padding: 0,
                 color: "var(--primary-400)",
@@ -130,7 +131,7 @@ function FlaggedWords() {
 
     return (
         <>
-            <HeadingTertiary>Flagged Words</HeadingTertiary>
+            <Heading tag="h4">Flagged Words</Heading>
             {inputs}
         </>
     );
@@ -166,7 +167,7 @@ export default definePlugin({
 
     modify(message, child) {
         if (triggerWords.some(w => safeMatchesRegex(message.content, w))) {
-            return <TriggerContainer child={child} />;
+            return <ErrorBoundary noop><TriggerContainer child={child} /></ErrorBoundary>;
         } else {
             return child;
         }

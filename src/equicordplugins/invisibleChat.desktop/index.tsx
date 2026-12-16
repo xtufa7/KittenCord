@@ -103,7 +103,6 @@ const settings = definePluginSettings({
     }
 });
 
-const EMBED_API_URL = "https://embed.sammcheese.net";
 const INV_REGEX = new RegExp(/( \u200c|\u200d |[\u2060-\u2064])[^\u200b]/);
 const URL_REGEX = new RegExp(/(http(s)?:\/\/.)?(www\.)?[-a-zA-Z0-9@:%._+~#=]{2,256}\.[a-z]{2,6}\b([-a-zA-Z0-9@:%_+.~#?&//=]*)/);
 function colorCodeFromNumber(color: number): string {
@@ -166,7 +165,7 @@ export default definePlugin({
             find: ".SEND_FAILED,",
             replacement: {
                 match: /let\{className:\i,message:\i[^}]*\}=(\i)/,
-                replace: "try {$1 && $self.INV_REGEX.test($1.message.content) ? $1.content.push($self.indicator()) : null } catch {};$&"
+                replace: "try {$1 && $self.INV_REGEX.test($1.message.content) ? $1.content.push($self.renderIndicator()) : null } catch {};$&"
             }
         },
     ],
@@ -198,7 +197,7 @@ export default definePlugin({
         }
     },
 
-    indicator: ErrorBoundary.wrap(Indicator, { noop: true })
+    renderIndicator: ErrorBoundary.wrap(Indicator, { noop: true })
 });
 
 export function encrypt(secret: string, password: string, cover: string): string {

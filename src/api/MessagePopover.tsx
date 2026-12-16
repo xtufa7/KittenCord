@@ -20,17 +20,14 @@ import "./MessagePopover.css";
 
 import ErrorBoundary from "@components/ErrorBoundary";
 import { ChevronSmallLeftIcon, ChevronSmallRightIcon } from "@components/Icons";
-import { Logger } from "@utils/Logger";
 import { classes } from "@utils/misc";
 import { IconComponent, IconProps } from "@utils/types";
-import { Channel, Message } from "@vencord/discord-types";
+import { Message } from "@vencord/discord-types";
 import { findCssClassesLazy } from "@webpack";
-import { Clickable, useEffect, useLayoutEffect, useMemo, useRef, useState } from "@webpack/common";
-import type { ComponentType, HTMLProps, MouseEventHandler, ReactElement, ReactNode } from "react";
+import { Clickable, useLayoutEffect, useRef } from "@webpack/common";
+import type { ComponentType, HTMLProps, ReactElement, ReactNode } from "react";
 
-import { SettingsStore, useSettings } from "./Settings";
-
-const logger = new Logger("MessagePopover");
+import { useSettings } from "./Settings";
 
 const ToolbarClasses = findCssClassesLazy("wrapper", "button", "selected", "separator", "disabled", "dangerous");
 const HoverBarClasses = findCssClassesLazy("popover", "hoverBarButton", "icon", "buttonContent");
@@ -39,12 +36,6 @@ export interface MessagePopoverButtonItem extends HTMLProps<HTMLDivElement> {
     key?: string,
     label: string,
     icon: ComponentType<any>,
-    message?: Message,
-    channel?: Channel,
-    // HTMLElement: the button is Discord's on a native build and a Clickable div on
-    // the fallback path, and these handlers never touch the event target type.
-    onClick?: MouseEventHandler<HTMLElement>,
-    onContextMenu?: MouseEventHandler<HTMLElement>;
     ariaLabel?: string,
     buttonClassName?: string
     dangerous?: boolean,
@@ -84,81 +75,28 @@ export function removeMessagePopoverButton(identifier: string) {
     MessagePopoverButtonMap.delete(identifier);
 }
 
-/**
- * Captured toolbar button component used by fallback patches on PTB/Stable.
- * Set by _captureToolbarButton during the first successful patch application.
- */
-let _capturedToolbarButton: any = null;
-
-export function _captureToolbarButton(comp: any) {
-    if (!_capturedToolbarButton) _capturedToolbarButton = comp;
-    return _capturedToolbarButton;
+interface PopoverProps {
+    Component: ComponentType<MessagePopoverButtonItem>;
+    message: Message;
 }
 
-function VencordPopoverButtons(props: { Component?: React.ComponentType<MessagePopoverButtonItem> | null; message: Message; }) {
-    const { Component, message } = props;
+function PopoverButton({ Component, message, render }: PopoverProps & { render: MessagePopoverButtonFactory; }) {
+    const item = render(message);
+    return item && <Component {...item} />;
+}
 
+function VencordPopoverButtons({ Component, message }: PopoverProps) {
     const { messagePopoverButtons } = useSettings(["uiElements.messagePopoverButtons.*"]).uiElements;
 
-    // Same rationale as the chat bar row: the popover re-renders on every
-    // hover, re-running all factories each time. Skip when nothing a factory
-    // consumes changed. Factories only get the message; live data flows
-    // through their own hooks/subscriptions.
-    const [settingsTick, setSettingsTick] = useState(0);
-    useEffect(() => {
-        const listener = () => setSettingsTick(t => t + 1);
-        SettingsStore.addGlobalChangeListener(listener);
-        return () => SettingsStore.removeGlobalChangeListener(listener);
-    }, []);
+    const elements = Array.from(MessagePopoverButtonMap.entries())
+        .filter(([key]) => messagePopoverButtons[key]?.enabled !== false)
+        .map(([key, { render }]) => (
+            <ErrorBoundary key={key} noop message={`Failed to render message popover button ${key}`}>
+                <PopoverButton Component={Component} message={message} render={render} />
+            </ErrorBoundary>
+        ));
 
-    const enabledKey = (() => {
-        let key = "";
-        for (const [mapKey] of MessagePopoverButtonMap) {
-            if (messagePopoverButtons[mapKey]?.enabled !== false) key += mapKey + ",";
-        }
-        return key;
-    })();
-
-    const elements = useMemo(() => {
-        const nodes: React.ReactNode[] = [];
-        for (const [key, { render }] of MessagePopoverButtonMap) {
-            if (messagePopoverButtons[key]?.enabled !== false) {
-                try {
-                    const item = render(message);
-                    if (!item) continue;
-
-                    const ButtonComponent = (Component ?? _capturedToolbarButton) as React.ComponentType<MessagePopoverButtonItem> | null;
-
-                    nodes.push(
-                        <ErrorBoundary noop key={key}>
-                            {ButtonComponent
-                                ? <ButtonComponent {...item} />
-                                // The captured toolbar button is only wired up when the
-                                // capturing patch matches. Fall back to Discord's own
-                                // hover-bar button styling instead of a bare icon, which
-                                // renders unstyled and squashed in the toolbar row.
-                                : <Clickable
-                                    className={classes(ToolbarClasses.button, HoverBarClasses.hoverBarButton)}
-                                    onClick={item.onClick}
-                                    onContextMenu={item.onContextMenu}
-                                    aria-label={item.label}
-                                >
-                                    <item.icon className={HoverBarClasses.icon} width={16} height={16} />
-                                </Clickable>
-                            }
-                        </ErrorBoundary>
-                    );
-                } catch (err) {
-                    logger.error(`[${key}]`, err);
-                }
-            }
-        }
-        return nodes;
-    }, [Component, message.id, message.editedTimestamp, message.channel_id, enabledKey, settingsTick, _capturedToolbarButton ? 1 : 0]);
-
-    // The overflow scroller lives here rather than only in the messagePopover patch
-    // so the bar stays usable even when that patch fails to match Discord's build.
-    return <PopoverOverflow>{elements}</PopoverOverflow>;
+    return <>{elements}</>;
 }
 
 function OverflowArrow({ direction, onClick }: { direction: "left" | "right", onClick(): void; }) {
@@ -220,7 +158,7 @@ export function _wrapPopoverBar(children: ReactNode[]) {
 }
 
 export function _buildPopoverElements(
-    Component: React.ComponentType<MessagePopoverButtonItem> | null,
+    Component: React.ComponentType<MessagePopoverButtonItem>,
     message: Message
 ) {
     return <VencordPopoverButtons Component={Component} message={message} />;

@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { React, useEffect, useMemo, useReducer, useState } from "@webpack/common";
+import { FluxDispatcher, React, useEffect, useMemo, useReducer, useRef, useState } from "@webpack/common";
 import type { ActionDispatch, ReactNode } from "react";
 
 import { checkIntersecting } from "./misc";
@@ -24,6 +24,44 @@ import { checkIntersecting } from "./misc";
 export * from "./lazyReact";
 
 export const NoopComponent = () => null;
+
+/** Shallowly compares two objects for equality.
+ * Pass this to useStateFromStores as fourth argument if you return a new object each time.
+ */
+export function areStatesTheSame<T extends object>(prev: T, next: T): boolean {
+    if (prev === next) {
+        return true;
+    }
+
+    const keys = Object.keys(prev) as (keyof T)[];
+    if (keys.length !== Object.keys(next).length) {
+        return false;
+    }
+
+    return keys.every(key => Object.hasOwn(next, key) && Object.is(prev[key], next[key]));
+}
+
+/**
+ * Shallowly compares ordered arrays and tuples.
+ * Pass this to useStateFromStores as fourth argument if you return a new object each time
+ */
+export function areArraysTheSame(prev: readonly unknown[], next: readonly unknown[]): boolean {
+    if (prev === next) {
+        return true;
+    }
+
+    if (prev.length !== next.length) {
+        return false;
+    }
+
+    for (let i = 0; i < prev.length; i++) {
+        if (!Object.is(prev[i], next[i])) {
+            return false;
+        }
+    }
+
+    return true;
+}
 
 /**
  * Check if a React node is a primitive (string, number, bigint, boolean, undefined)
@@ -275,4 +313,16 @@ export function useCleanupEffect(
     deps?: React.DependencyList
 ): void {
     useEffect(() => effect, deps);
+}
+
+export function useFluxSubscription(event: string, cb: (...args: any[]) => void) {
+    const cbRef = useRef(cb);
+    cbRef.current = cb;
+
+    useEffect(() => {
+        const handler = (...args: any[]) => cbRef.current(...args);
+
+        FluxDispatcher.subscribe(event, handler);
+        return () => FluxDispatcher.unsubscribe(event, handler);
+    }, [event]);
 }

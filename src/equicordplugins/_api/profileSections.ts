@@ -15,16 +15,8 @@ export default definePlugin({
         {
             find: "UserProfileAccountPopout",
             replacement: {
-                match: /\(0,\i\.jsx\)\(\i\.A,\{user:(\i),widgets:(\i)\?\.widgets,onOpenUserProfileModal:\i\}\)/,
-                replace: "$&,Vencord.Api.ProfileSections.renderProfileSections({userId:$1.id,isSideBar:false})"
-            }
-        },
-        // dm user sidebar
-        {
-            find: "SIDEBAR,disableToolbar:",
-            replacement: {
-                match: /(a6XYD9\),headingColor:"text-strong",children:\(0,\i\.jsx\)\(\i\.A,\{userId:(\i\.id)\}\)\}\))/,
-                replace: "$1,Vencord.Api.ProfileSections.renderProfileSections({userId:$2,isSideBar:true})"
+                match: /(#{intl::USER_PROFILE_MEMBER_SINCE}\),.{0,100}userId:(\i\.id)\}\)\}\))(?=.{0,100}user:\i,widgets:)/,
+                replace: "$1,Vencord.Api.ProfileSections.renderProfileSections({userId:$2,isSideBar:true})",
             }
         },
         // user profile modal v2

@@ -4,15 +4,17 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-import { QuestTaskType } from "@vencord/discord-types/enums";
+import { useCallback, useMemo } from "@webpack/common";
 import type { JSX } from "react";
 
 import { getQuestifySettings, useQuestifySettings } from "../settings/access";
 import { resetDangerousSettings } from "../settings/dangerous";
-import { autoCompleteQuestTaskTypes, defaultAutoCompleteQuestTypes, isDesktopCompatible } from "../settings/def";
+import { autoCompleteQuestTaskTypes, isAutoCompleteCompatible, type QuestCombinationKey } from "../settings/def";
 import { validateIgnoredQuests } from "../settings/ignoredQuests";
+import { flushPendingAutoCompleteStagger } from "../utils/completion";
 import { Alerts, q } from "../utils/ui";
-import { ManaButton, type ManaSelectOption, SettingsCard, SettingsDescription, SettingsHeader, SettingsNotice, SettingsParagraph, SettingsSelect, SettingsSubheader, SettingsSubtleSwitch } from "./shared";
+import { useQuestCombinationSelectProps } from "./questCombinationSelect";
+import { ManaButton, type ManaSelectOption, SettingsCard, SettingsComboSelect, SettingsDescription, SettingsHeader, SettingsNotice, SettingsParagraph, SettingsSelect, SettingsSubheader, SettingsSubtleSwitch } from "./shared";
 
 type QuestDisableSettingKey =
     | "disableAccountPanelPromo"
@@ -20,10 +22,12 @@ type QuestDisableSettingKey =
     | "disableFriendsListPromo"
     | "disableMembersListPromo"
     | "disableOrbsAndQuestsBadges"
-    | "disableRelocationNotices"
     | "disableSponsoredBanner";
 
 type QuestModifySettingKey =
+    | "autoEnrollQuests"
+    | "autoCompleteQuests"
+    | "staggerSequentialAutoCompletes"
     | "autoCompleteQuestsSimultaneously"
     | "resumeInterruptedQuests"
     | "completeVideoQuestsQuicker"
@@ -40,10 +44,6 @@ const disableFeatureOptions = [
     {
         key: "disableSponsoredBanner",
         label: "Sponsored Banner",
-    },
-    {
-        key: "disableRelocationNotices",
-        label: "Relocation Notices",
     },
     {
         key: "disableFriendsListPromo",
@@ -73,33 +73,10 @@ const disableManaOptions: ManaSelectOption[] = disableFeatureOptions.map(({ key,
     value: key,
 }));
 
-const autoCompleteQuestTypeLabels = {
-    [QuestTaskType.WATCH_VIDEO]: "Watch Video",
-    [QuestTaskType.WATCH_VIDEO_ON_MOBILE]: "Watch Video on Mobile",
-    [QuestTaskType.ACHIEVEMENT_IN_ACTIVITY]: "Achievement in Activity",
-    [QuestTaskType.PLAY_ACTIVITY]: "Play Activity",
-    [QuestTaskType.PLAY_ON_DESKTOP]: "Play on Desktop",
-    [QuestTaskType.PLAY_ON_PLAYSTATION]: "Play on PlayStation",
-    [QuestTaskType.PLAY_ON_XBOX]: "Play on Xbox",
-} as const satisfies Record<typeof autoCompleteQuestTaskTypes[number], string>;
-
-const autoCompleteQuestTypeOptions = autoCompleteQuestTaskTypes.map(questType => ({
-    label: autoCompleteQuestTypeLabels[questType],
-    value: questType,
-})) satisfies { label: string; value: QuestTaskType; }[];
-
-const autoCompleteQuestTypeManaOptions: ManaSelectOption[] = autoCompleteQuestTypeOptions.map(({ label, value }) => ({
-    id: String(value),
-    label,
-    value: String(value),
-    disabled: !isDesktopCompatible(value),
-}));
-
 export function QuestFeaturesSetting(): JSX.Element {
     const questFeatures = useQuestifySettings([
         "disableQuestsEverything",
         "disableSponsoredBanner",
-        "disableRelocationNotices",
         "disableFriendsListPromo",
         "disableMembersListPromo",
         "disableAccountPanelPromo",
@@ -108,20 +85,22 @@ export function QuestFeaturesSetting(): JSX.Element {
         "resumeInterruptedQuests",
         "allowChangingDangerousSettings",
         "makeMobileVideoQuestsDesktopCompatible",
+        "usedKonamiCode",
+        "autoEnrollQuests",
+        "autoCompleteQuests",
+        "staggerSequentialAutoCompletes",
         "autoCompleteQuestsSimultaneously",
-        "autoCompleteQuestTypes",
+        "autoCompleteQuestCombinations",
         "completeVideoQuestsQuicker",
         "preventVideoQuestsPausing",
         "hideNonAutoCompletableQuests",
     ]);
 
+    const compatibleAutoCompleteTaskTypes = useMemo(() => autoCompleteQuestTaskTypes.filter(isAutoCompleteCompatible), []);
+
     const selectedDisableValues = disableFeatureOptions
         .filter(({ key }) => questFeatures[key])
         .map(({ key }) => key);
-
-    const selectedAutoCompleteQuestTypeValues = autoCompleteQuestTypeOptions
-        .filter(({ value }) => isDesktopCompatible(value) && questFeatures.autoCompleteQuestTypes[value] === true)
-        .map(({ value }) => String(value));
 
     function updateDisableValue(value: string | string[] | null) {
         const selectedKeys = new Set(Array.isArray(value) ? value : value ? [value] : []);
@@ -142,20 +121,12 @@ export function QuestFeaturesSetting(): JSX.Element {
         });
     }
 
-    function updateAutoCompleteQuestTypes(value: string | string[] | null) {
-        const selectedValues = new Set(Array.isArray(value) ? value : value ? [value] : []);
-        const nextAutoCompleteQuestTypes = { ...defaultAutoCompleteQuestTypes };
-
-        for (const { value: questType } of autoCompleteQuestTypeOptions) {
-            const nextValue = selectedValues.has(String(questType))
-                && isDesktopCompatible(questType);
-
-            nextAutoCompleteQuestTypes[questType] = nextValue;
-        }
-
-        getQuestifySettings().autoCompleteQuestTypes = nextAutoCompleteQuestTypes;
+    const updateAutoCompleteQuestCombinations = useCallback((combinations: QuestCombinationKey[]) => {
+        getQuestifySettings().autoCompleteQuestCombinations = combinations;
         validateIgnoredQuests();
-    }
+    }, []);
+
+    const autoCompleteComboProps = useQuestCombinationSelectProps({ value: questFeatures.autoCompleteQuestCombinations, onChange: updateAutoCompleteQuestCombinations, taskTypes: compatibleAutoCompleteTaskTypes });
 
     function updateDisableEverything(checked: boolean) {
         function setDisableEverything() {
@@ -196,6 +167,8 @@ export function QuestFeaturesSetting(): JSX.Element {
 
         if (key === "hideNonAutoCompletableQuests" || key === "makeMobileVideoQuestsDesktopCompatible") {
             validateIgnoredQuests();
+        } else if (key === "staggerSequentialAutoCompletes" && !checked) {
+            flushPendingAutoCompleteStagger();
         }
     }
 
@@ -227,7 +200,6 @@ export function QuestFeaturesSetting(): JSX.Element {
                 tooltip={{
                     position: "top",
                     text: "Sponsored Banner is a paid-for Quest banner at the top of the Quests page."
-                        + "\n\nRelocation Notices are indicators such as in the Discovery page about Quests moving to DMs."
                         + "\n\nFriends List Promo is a card that displays on the \"Active Now\" section of your Friends List while a user you share a server with is playing a game with an active Quest."
                         + "\n\nMembers List Promo is an icon that displays on members in a server's Members List while they are playing a game with an active Quest."
                         + "\n\nAccount Panel Promo is a paid-for Quest promotion that appears above your user account panel."
@@ -274,7 +246,7 @@ export function QuestFeaturesSetting(): JSX.Element {
                         bottomSpacing="5"
                         tooltip={{
                             position: "top",
-                            text: "Hide incomplete Quests with an unclaimed or ignored status when no auto-complete task is supported on this platform and enabled in the Quest types dropdown. Claimed, expired, and completed Quests are exempt. Use the Status Order Hidden options to hide those Quests."
+                            text: "Hide incomplete Quests with an unclaimed or ignored status when no reward and task combination is supported on this platform and enabled in the auto-complete dropdown. Claimed, expired, completed, queued, auto-completing, and in-progress Quests are exempt. Use the Status Order Hidden options to hide those Quests."
                         }}
                     />
                     <SettingsSubtleSwitch
@@ -318,8 +290,20 @@ export function QuestFeaturesSetting(): JSX.Element {
                     />
                     <SettingsSubtleSwitch
                         disabled={questFeatures.disableQuestsEverything || !questFeatures.allowChangingDangerousSettings}
+                        checked={questFeatures.staggerSequentialAutoCompletes}
+                        label="Stagger sequentially auto-completing Quests with 5s-3m delays:"
+                        onChange={checked => updateModifyValue("staggerSequentialAutoCompletes", checked)}
+                        bottomSpacing="5"
+                        tooltip={{
+                            position: "top",
+                            text: "Waits a random delay between 5 seconds and 3 minutes after a Quest finishes before starting the next queued Quest."
+                                + "\n\nThis setting applies only to sequential auto-completion and has no effect when simultaneous completion is enabled below."
+                        }}
+                    />
+                    <SettingsSubtleSwitch
+                        disabled={questFeatures.disableQuestsEverything || !questFeatures.allowChangingDangerousSettings}
                         checked={questFeatures.autoCompleteQuestsSimultaneously}
-                        label="Auto-complete Quests simultaneously rather than sequentially:"
+                        label="Simultaneously auto-complete Quests rather than sequentially:"
                         onChange={checked => updateModifyValue("autoCompleteQuestsSimultaneously", checked)}
                         bottomSpacing="5"
                         tooltip={{
@@ -340,26 +324,48 @@ export function QuestFeaturesSetting(): JSX.Element {
                             text: "This setting will automatically resume any interrupted auto-completions caused by reloads or restarts, including requeuing Quests which had yet to start auto-completing but had been queued."
                         }}
                     />
-                    <SettingsSelect
-                        label="Auto-complete specific Quest types:"
-                        labelClassName="margin-top-9"
-                        wrapTags={true}
-                        options={autoCompleteQuestTypeManaOptions}
-                        value={selectedAutoCompleteQuestTypeValues}
-                        closeOnSelect={false}
+                    {questFeatures.usedKonamiCode === true && (
+                        <>
+                            <SettingsSubtleSwitch
+                                disabled={questFeatures.disableQuestsEverything || !questFeatures.allowChangingDangerousSettings}
+                                checked={questFeatures.autoCompleteQuests}
+                                label="Automatically process compatible Quests for auto-completion:"
+                                onChange={checked => updateModifyValue("autoCompleteQuests", checked)}
+                                bottomSpacing="5"
+                                tooltip={{
+                                    position: "top",
+                                    text: "Complete eligible, visible, unclaimed, unignored, and unexpired Quests that are detected while Discord is running. Only supported reward and task combinations enabled below are included."
+                                        + "\n\nAutomatically enrolls in compatible Quests before queuing them for auto-completion. Waits for known rate-limit cooldowns. Stops on unknown errors, rate limits without a retry delay, or repeated enrollment failures."
+                                }}
+                            />
+                            <SettingsSubtleSwitch
+                                disabled={questFeatures.disableQuestsEverything || !questFeatures.allowChangingDangerousSettings}
+                                checked={questFeatures.autoEnrollQuests}
+                                label="Automatically enroll in compatible Quests."
+                                onChange={checked => updateModifyValue("autoEnrollQuests", checked)}
+                                bottomSpacing="5"
+                                tooltip={{
+                                    position: "top",
+                                    text: "Enroll in eligible, visible, unclaimed, unignored, and unexpired Quests that are detected while Discord is running."
+                                        + "\n\nEnrolls in Quests without queuing them for auto-completion. Waits for known rate-limit cooldowns. Stops on unknown errors, rate limits without a retry delay, or repeated enrollment failures."
+                                }}
+                            />
+                        </>
+                    )}
+                    <SettingsComboSelect
+                        label="Automatically complete Quests with these reward and task combinations:"
                         maxOptionsVisible={7}
-                        selectionMode="multiple"
+                        placeholder="Search reward and task combinations..."
                         disabled={questFeatures.disableQuestsEverything || !questFeatures.allowChangingDangerousSettings}
-                        onSelectionChange={updateAutoCompleteQuestTypes}
+                        {...autoCompleteComboProps}
                         tooltip={{
                             position: "top",
                             wider: true,
                             text: "Watch Video on Mobile Quests will only work on mobile Quests which are enrollable on desktop. If a Quest is locked to enrollment on mobile, you must first enroll in it on your mobile device before returning to desktop and refreshing your Quests."
                                 + "\n\nAll video related Quests usually send a stack trace with the progress reports. This means Discord would know exactly which functions were called, and can therefore verify that their own functions initiated the progress. Questify erases this stack trace, but the absence of it will be just as telling as its presence."
-                                + "\n\nPlay on Desktop, Play on PlayStation, Play on Xbox, and Play Activity Quests are only available on official desktop clients due to a limitation imposed by Discord. 3rd party clients such as web extensions, Vesktop, Equibop, and others, do not support auto-completing these Quest types."
+                                + "\n\nPlay on Desktop, Play on PlayStation, Play on Xbox, Play Activity, and Achievement in Activity Quests are only available on official desktop clients due to a limitation imposed by Discord. 3rd party clients such as web extensions, Vesktop, Equibop, and others, do not support auto-completing these Quest types."
                                 + "\n\nAll game related Quests usually send a game fingerprint with the heartbeat reports. This means Discord can use data from tens of thousands of users to determine whether other users are likely using a real game or are emulating the executable. There is no reasonable method to spoof this value, so Questify leaves it blank, but the absence of it will be just as telling as poorly spoofing the value."
-                                + "\n\nAchievement in Activity Quests can only be auto-completed by completing them immediately. This method may be patched at any time."
-                                + "\n\nAuto-completing Quests is done by clicking their respective buttons on the Quests page. Quests will be auto-completed in the order they were queued, unless the simultaneous completion setting is enabled above."
+                                + "\n\nSelected reward and task combinations apply to both manually queued and automatically started Quests. Auto-completion starts from Quest buttons on the Quests page or automatic processing. Quests are completed in the order they were queued, unless simultaneous completion is enabled above."
                                 + "\n\nAuto-completing Quests is the riskiest dangerous setting available. Enable it at your own risk."
                         }}
                     />

@@ -38,7 +38,6 @@ export const defaultMiddleClickAction: QuestButtonAction = "plugin-settings";
 export const defaultRightClickAction: QuestButtonAction = "context-menu";
 
 export const defaultDisableQuestsEverything = false;
-export const defaultDisableRelocationNotices = true;
 export const defaultDisableSponsoredBanner = false;
 export const defaultDisableAccountPanelPromo = true;
 export const defaultDisableAccountPanelQuestProgress = false;
@@ -51,6 +50,9 @@ export const defaultAcknowledgedNotices: Record<string, true> = {};
 export const defaultMakeMobileVideoQuestsDesktopCompatible = false; // true -> Risky
 export const defaultCompleteVideoQuestsQuicker = false; // true -> Risky
 export const defaultPreventVideoQuestsPausing = false; // true -> Risky
+export const defaultAutoEnrollQuests = false; // true -> Risky
+export const defaultAutoCompleteQuests = false; // true -> Risky
+export const defaultStaggerSequentialAutoCompletes = true;
 export const defaultAutoCompleteQuestsSimultaneously = false; // true -> Risky
 export const defaultHideNonAutoCompletableQuests = false;
 export const defaultNotifyOnQuestComplete = true;
@@ -59,7 +61,60 @@ export const defaultNotifyOnNewExcludedQuests = false;
 export const defaultQuestCompletedAlertSound = "bop_message1";
 export const defaultQuestCompletedAlertVolume = 100;
 
-const questTaskTypes = [
+interface QuestCapability {
+    desktopOnly: boolean;
+    autoComplete: boolean;
+    requiresNativeCompletion?: boolean;
+}
+
+const questCapabilities = {
+    [QuestTaskType.WATCH_VIDEO]: { desktopOnly: false, autoComplete: true },
+    [QuestTaskType.WATCH_VIDEO_ON_MOBILE]: { desktopOnly: false, autoComplete: true },
+    [QuestTaskType.ACHIEVEMENT_IN_ACTIVITY]: { desktopOnly: true, autoComplete: true, requiresNativeCompletion: true },
+    [QuestTaskType.ACHIEVEMENT_IN_GAME]: { desktopOnly: true, autoComplete: false },
+    [QuestTaskType.PLAY_ACTIVITY]: { desktopOnly: true, autoComplete: true },
+    [QuestTaskType.PLAY_ON_DESKTOP]: { desktopOnly: true, autoComplete: true },
+    // [QuestTaskType.PLAY_ON_DESKTOP_V2]: { desktopOnly: true, autoComplete: false },
+    // [QuestTaskType.STREAM_ON_DESKTOP]: { desktopOnly: true, autoComplete: false },
+    [QuestTaskType.PLAY_ON_PLAYSTATION]: { desktopOnly: true, autoComplete: true },
+    [QuestTaskType.PLAY_ON_XBOX]: { desktopOnly: true, autoComplete: true },
+} as const satisfies Partial<Record<QuestTaskType, QuestCapability>>;
+
+type AutoCompleteQuestTaskType = {
+    [Type in keyof typeof questCapabilities]: typeof questCapabilities[Type]["autoComplete"] extends true ? Type : never;
+}[keyof typeof questCapabilities];
+
+const questTaskTypes = Object.keys(questCapabilities) as (keyof typeof questCapabilities)[];
+export const autoCompleteQuestTaskTypes = questTaskTypes.filter((type): type is AutoCompleteQuestTaskType => questCapabilities[type].autoComplete);
+
+function getQuestCapability(questType: QuestTaskType): QuestCapability | undefined {
+    return Object.hasOwn(questCapabilities, questType)
+        ? questCapabilities[questType as keyof typeof questCapabilities]
+        : undefined;
+}
+
+export function isEnrollmentCompatible(questType: QuestTaskType): boolean {
+    const capability = getQuestCapability(questType);
+
+    return capability != null && (!capability.desktopOnly || IS_DISCORD_DESKTOP);
+}
+
+export function isAutoCompleteCompatible(questType: QuestTaskType): boolean {
+    const capability = getQuestCapability(questType);
+
+    return isEnrollmentCompatible(questType) && capability?.autoComplete === true
+        && (!capability.requiresNativeCompletion || typeof VencordNative?.pluginHelpers?.Questify?.complete === "function");
+}
+
+export const allQuestRewardTypes = [
+    QuestRewardType.VIRTUAL_CURRENCY,
+    QuestRewardType.IN_GAME,
+    QuestRewardType.COLLECTIBLE,
+    QuestRewardType.REWARD_CODE,
+    QuestRewardType.FRACTIONAL_PREMIUM,
+] as const satisfies readonly QuestRewardType[];
+
+export const allQuestTaskTypes = [
     QuestTaskType.WATCH_VIDEO,
     QuestTaskType.WATCH_VIDEO_ON_MOBILE,
     QuestTaskType.ACHIEVEMENT_IN_ACTIVITY,
@@ -72,43 +127,66 @@ const questTaskTypes = [
     QuestTaskType.PLAY_ON_XBOX,
 ] as const satisfies readonly QuestTaskType[];
 
-export const autoCompleteQuestTaskTypes = [
-    QuestTaskType.PLAY_ON_DESKTOP,
-    QuestTaskType.PLAY_ON_XBOX,
-    QuestTaskType.PLAY_ON_PLAYSTATION,
-    QuestTaskType.PLAY_ACTIVITY,
-    QuestTaskType.WATCH_VIDEO,
-    QuestTaskType.WATCH_VIDEO_ON_MOBILE,
-    QuestTaskType.ACHIEVEMENT_IN_ACTIVITY,
-] as const satisfies readonly QuestTaskType[];
+export const questRewardTypeLabels = {
+    [QuestRewardType.VIRTUAL_CURRENCY]: "Orbs",
+    [QuestRewardType.FRACTIONAL_PREMIUM]: "Nitro Codes",
+    [QuestRewardType.REWARD_CODE]: "Reward Codes",
+    [QuestRewardType.IN_GAME]: "In Game Items",
+    [QuestRewardType.COLLECTIBLE]: "Profile Collectibles",
+} as const satisfies Record<QuestRewardType, string>;
 
-const desktopOnlyAutoCompleteQuestTypes = new Set<QuestTaskType>([
-    QuestTaskType.PLAY_ON_DESKTOP,
-    QuestTaskType.PLAY_ON_PLAYSTATION,
-    QuestTaskType.PLAY_ON_XBOX,
-    QuestTaskType.PLAY_ACTIVITY,
-]);
+export const questTaskTypeLabels = {
+    [QuestTaskType.WATCH_VIDEO]: "Watch Video",
+    [QuestTaskType.WATCH_VIDEO_ON_MOBILE]: "Watch Video on Mobile",
+    [QuestTaskType.ACHIEVEMENT_IN_ACTIVITY]: "Achievement in Activity",
+    [QuestTaskType.ACHIEVEMENT_IN_GAME]: "Achievement in Game",
+    [QuestTaskType.PLAY_ACTIVITY]: "Play Activity",
+    [QuestTaskType.PLAY_ON_DESKTOP]: "Play on Desktop",
+    [QuestTaskType.PLAY_ON_DESKTOP_V2]: "Play on Desktop V2",
+    [QuestTaskType.STREAM_ON_DESKTOP]: "Stream on Desktop",
+    [QuestTaskType.PLAY_ON_PLAYSTATION]: "Play on PlayStation",
+    [QuestTaskType.PLAY_ON_XBOX]: "Play on Xbox",
+} as const satisfies Record<QuestTaskType, string>;
 
-export function isDesktopCompatible(questType: QuestTaskType): boolean {
-    return IS_DISCORD_DESKTOP || !desktopOnlyAutoCompleteQuestTypes.has(questType);
+export type QuestCombinationKey = `${QuestRewardType}:${QuestTaskType}` | `${QuestTaskType}:${QuestRewardType}`;
+
+export function getQuestCombinationKey(rewardType: QuestRewardType, taskType: QuestTaskType): `${QuestRewardType}:${QuestTaskType}` {
+    return `${rewardType}:${taskType}`;
 }
 
-export type AutoCompleteQuestTypes = Partial<Record<QuestTaskType, boolean>>;
+export function getTaskFirstCombinationKey(taskType: QuestTaskType, rewardType: QuestRewardType): `${QuestTaskType}:${QuestRewardType}` {
+    return `${taskType}:${rewardType}`;
+}
 
-export const defaultAutoCompleteQuestTypes = Object.fromEntries(
-    autoCompleteQuestTaskTypes.map(questType => [questType, false])
-) as AutoCompleteQuestTypes;
+export function parseQuestCombinationKey(key: string): { rewardType: QuestRewardType; taskType: QuestTaskType; } | null {
+    const separatorIndex = key.indexOf(":");
 
-export type QuestButtonIncludedTypes = Record<QuestTaskType | QuestRewardType, boolean>;
+    if (separatorIndex === -1) {
+        return null;
+    }
 
-export const defaultQuestButtonIncludedTypes: QuestButtonIncludedTypes = {
-    ...Object.fromEntries(questTaskTypes.map(questType => [questType, true])),
-    [QuestRewardType.REWARD_CODE]: true,
-    [QuestRewardType.IN_GAME]: true,
-    [QuestRewardType.COLLECTIBLE]: true,
-    [QuestRewardType.VIRTUAL_CURRENCY]: true,
-    [QuestRewardType.FRACTIONAL_PREMIUM]: true,
-} as QuestButtonIncludedTypes;
+    const first = key.slice(0, separatorIndex);
+    const second = key.slice(separatorIndex + 1);
+    const firstAsReward = Number(first) as QuestRewardType;
+
+    if (allQuestRewardTypes.includes(firstAsReward) && allQuestTaskTypes.includes(second as QuestTaskType)) {
+        return { rewardType: firstAsReward, taskType: second as QuestTaskType };
+    }
+
+    const secondAsReward = Number(second) as QuestRewardType;
+
+    if (allQuestTaskTypes.includes(first as QuestTaskType) && allQuestRewardTypes.includes(secondAsReward)) {
+        return { rewardType: secondAsReward, taskType: first as QuestTaskType };
+    }
+
+    return null;
+}
+
+export const defaultAutoCompleteQuestCombinations: QuestCombinationKey[] = [];
+export const defaultPreventNotificationCombinations: QuestCombinationKey[] = [];
+export const defaultPreventNotificationTerms = "";
+export const defaultHiddenQuestCombinations: QuestCombinationKey[] = [];
+export const defaultHiddenQuestTerms = "";
 
 export const defaultQuestButtonBadgeCount = 0;
 export const defaultQuestFetchInterval = 2700;
@@ -129,4 +207,4 @@ export const defaultLastQuestPageFilters = {} as Record<string, { group: string,
 export const ignoredQuestIDsKey = "questIDs";
 export const defaultIgnoredQuestIDs = { [ignoredQuestIDsKey]: [] } as Record<typeof ignoredQuestIDsKey, string[]>;
 export const defaultResumeQuestIDs = {} as Record<string, // key: UserID
-    { timestamp: number, questIDs: string[]; }>;
+    { timestamp: number, questIDs: string[]; automaticQuestIDs?: string[]; }>;

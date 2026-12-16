@@ -46,7 +46,7 @@ export interface MessageComponentClass extends Omit<ComponentClass<MessageCompon
 
 export interface ManaSearchBarProps extends Pick<
     ComponentPropsWithRef<TextInput>,
-    "autoFocus" | "placeholder" | "onKeyDown" | "disabled" | "onChange" | "onBlur" | "onFocus" | "autoComplete" | "ref"
+    "autoFocus" | "placeholder" | "onKeyDown" | "disabled" | "onChange" | "onBlur" | "onFocus" | "autoComplete"
 > {
     query?: string;
     onClear?: () => void;
@@ -55,11 +55,6 @@ export interface ManaSearchBarProps extends Pick<
 
 export interface FilePickerProps {
     onSelectItem: (item: { url: string; }) => void;
-}
-
-export interface StaticFilePickerItemProps {
-    name: string;
-    subtitle: string;
 }
 
 export interface FilePickerItemProps {

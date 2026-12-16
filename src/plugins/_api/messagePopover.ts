@@ -55,24 +55,25 @@ export default definePlugin({
     patches: [
         {
             find: "#{intl::MESSAGE_UTILITIES_A11Y_LABEL}),children",
-            replacement: {
-                match: /\{togglePopout:\i,.+?message:(\i)\}\)\]\}\):null,(?!Vencord\.Api\.MessagePopover)(?:.*?\(?\(0,\i\.jsx\)\(([\w$]+(?:\.[\w$]+)*),\{label:)?|(\i\s*[?&]\s*(?:(?:\(0,)?\i\.jsxs?\)?\(\i,?|\i\()\{message:(\i).{0,200}?togglePopout:\i\}\))/,
-                replace: (m, msg1, btn, oldFull, msg2) => {
-                    if (msg1) {
-                        const i = m.indexOf("):null,") + 7;
-                        const capturedBtn = btn ? `Vencord.Api.MessagePopover._captureToolbarButton(${btn})` : "null";
-                        return m.slice(0, i) + `Vencord.Api.MessagePopover._buildPopoverElements(${capturedBtn},${msg1}),` + m.slice(i);
-                    }
-                    return `Vencord.Api.MessagePopover._buildPopoverElements(null,${msg2}),${oldFull}`;
+            replacement: [
+                {
+                    match: /(?<=\]\}\)),(.{0,40}togglePopout:.+?\}\))\]\}\):null,(?<=\((\i\.\i),\{label:.+?:null,(\i)\?\(0,\i\.jsxs?\)\(\i\.Fragment.+?message:(\i).+?)/,
+                    replace: (_, ReactButton, ButtonComponent, showReactButton, message) => "" +
+                        `]}):null,Vencord.Api.MessagePopover._buildPopoverElements(${ButtonComponent},${message}),${showReactButton}?${ReactButton}:null,`
+                },
+                {
+                    match: /className:(\i\(\)\(\i\.className,)(?=.{0,200}?#{intl::MESSAGE_UTILITIES_A11Y_LABEL})/,
+                    replace: 'className:"vc-message-popover "+$1'
+                },
+                {
+                    match: /(?<=#{intl::MESSAGE_UTILITIES_A11Y_LABEL}.{0,30})className:(\i\.innerClassName)/,
+                    replace: 'className:$1+" vc-message-popover-bar"'
+                },
+                {
+                    match: /(?<=#{intl::MESSAGE_UTILITIES_A11Y_LABEL}.{0,100})children:(\[\i,\i\])/,
+                    replace: "children:Vencord.Api.MessagePopover._wrapPopoverBar($1)"
                 }
-            }
-        },
-        {
-            find: "#{intl::MESSAGE_UTILITIES_A11Y_LABEL}",
-            replacement: {
-                match: /className:(\i\(\)\(\i\.className,.{0,80}?\)),(onClick:.{0,150}?children:\(0,\i\.jsxs?\)\([\w$]+(?:\.[\w$]+)*,\{className:)(\i\.innerClassName),children:(\[\i,\i\])/,
-                replace: 'className:"vc-message-popover "+$1,$2$3+" vc-message-popover-bar",children:Vencord.Api.MessagePopover._wrapPopoverBar($4)'
-            }
+            ]
         },
         {
             find: 'role:"article",onMouseEnter',

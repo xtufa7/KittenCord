@@ -87,7 +87,7 @@ function SpotifyActivityToggleButton({ iconForeground, hideTooltips, nameplate }
                 forceUpdate?.();
 
                 await RestAPI.patch({
-                    url: Constants.Endpoints.CONNECTION("spotify", spotifyId),
+                    url: Constants.Endpoints.CONNECTION("spotify", spotifyId!),
                     body: { show_activity: showActivity },
                 });
             }}
@@ -135,7 +135,7 @@ export default definePlugin({
                     showActivity = !showActivity;
 
                     await RestAPI.patch({
-                        url: Constants.Endpoints.CONNECTION("spotify", spotifyId),
+                        url: Constants.Endpoints.CONNECTION("spotify", spotifyId!),
                         body: { show_activity: showActivity },
                     });
                 }}

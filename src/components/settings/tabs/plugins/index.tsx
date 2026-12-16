@@ -547,7 +547,7 @@ function PluginSettings() {
             <div className="kc-plugins">
                 <div className="kc-plugins-toolbar">
                     <ErrorBoundary noop>
-                        <TextInput inputClassName={cl("filter-control")} placeholder="Search plugins, authors or IDs" aria-label="Search plugins" value={searchValue.value} onChange={onSearch} autoFocus />
+                        <TextInput className={cl("filter-control")} placeholder="Search plugins, authors or IDs" aria-label="Search plugins" value={searchValue.value} onChange={onSearch} autoFocus />
                     </ErrorBoundary>
                     <div className="kc-chips" role="toolbar" aria-label="Plugin filters">
                         {chips.map(chip => <button type="button" key={chip.status} className="kc-chip" aria-pressed={searchValue.status === chip.status} onClick={() => setSearchValue(prev => ({ ...prev, status: chip.status }))}>{chip.label}<Counter value={chipCounts[chip.status]} /></button>)}
