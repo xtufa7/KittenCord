@@ -34,7 +34,7 @@ export default definePlugin({
     },
     patches: [
         {
-            find: ".BUTTON_HOME}",
+            find: "#{intl::DISCODO_DISABLED}",
             replacement:
                 [
                     {

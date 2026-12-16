@@ -12,8 +12,9 @@ export default definePlugin({
     description: "API to add sections near the 'Member Since' area of user profile panels.",
     authors: [Devs.thororen],
     patches: [
+        // dm user sidebar
         {
-            find: "UserProfileAccountPopout",
+            find: ".SIDEBAR,disableToolbar:",
             replacement: {
                 match: /(#{intl::USER_PROFILE_MEMBER_SINCE}\),.{0,100}userId:(\i\.id)\}\)\}\))(?=.{0,100}user:\i,widgets:)/,
                 replace: "$1,Vencord.Api.ProfileSections.renderProfileSections({userId:$2,isSideBar:true})",
@@ -21,10 +22,10 @@ export default definePlugin({
         },
         // user profile modal v2
         {
-            find: "MODAL_V2,onClose:",
+            find: ".MODAL_V2,onClose:",
             replacement: {
-                match: /(a6XYD9\),children:\(0,\i\.jsx\)\(\i\.\i,\{userId:(\i\.id),guildId:\i\?\.guildId,tooltipDelay:\i\.\i\}\)\})/,
-                replace: "$1,Vencord.Api.ProfileSections.renderProfileSections({userId:$2,isSideBar:false})"
+                match: /(#{intl::USER_PROFILE_MEMBER_SINCE}\),.{0,100}userId:(\i\.id),.{0,100}}\)}\)),/,
+                replace: "$1,Vencord.Api.ProfileSections.renderProfileSections({userId:$2,isSideBar:false}),",
             }
         }
     ]
